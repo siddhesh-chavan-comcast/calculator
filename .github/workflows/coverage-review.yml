@@ -1,0 +1,64 @@
+name: Coverage Review
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  coverage-review:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y cmake g++ lcov
+
+      - name: Configure project with coverage enabled
+        run: |
+          cmake -S . -B build-l1 \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DENABLE_COVERAGE=ON
+
+      - name: Build L1 target
+        run: cmake --build build-l1 --parallel
+
+      - name: Run L1 tests and generate LCOV HTML report
+        run: |
+          ./build-l1/test_l1
+          lcov --capture \
+            --directory build-l1 \
+            --include '*/src/*' \
+            --exclude '*/tests/*' \
+            --ignore-errors unused \
+            --output-file l1-coverage.info
+          genhtml l1-coverage.info \
+            --output-directory l1-html-report
+
+      - name: Package L1 HTML coverage for upload
+        run: |
+          mkdir -p l1-upload
+          cp -r l1-html-report l1-upload/
+          zip -r l1-coverage.zip l1-upload
+          ls -lh l1-coverage.zip
+
+      - name: Upload L1 archive to coverage service
+        env:
+          UPLOAD_URL: http://127.0.0.1:5000/upload
+        run: |
+          curl --fail --silent --show-error \
+            -X POST "$UPLOAD_URL" \
+            -F "archive=@l1-coverage.zip" \
+            -o l1-upload-response.json
+          echo "L1 upload response:"
+          cat l1-upload-response.json
